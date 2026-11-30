@@ -14,7 +14,7 @@ function txCopyButton(value,label='Copiar'){
 function txRender(){
  const asset=tx$('tx-asset-filter').value,status=tx$('tx-status-filter').value,rows=tx$('tx-rows');
  const filtered=txData.filter(t=>(asset==='ALL'||(t.tokenTransfers||[]).some(x=>x.token===asset)||(asset==='ETH'&&!(t.tokenTransfers||[]).length))&&(status==='ALL'||t.status===status));
- if(!filtered.length){rows.innerHTML='<tr><td colspan="6" class="tx-empty">No hay transacciones para estos filtros.</td></tr>';return;}
+ if(!filtered.length){rows.innerHTML='<tr><td colspan="7" class="tx-empty">No hay transacciones para estos filtros.</td></tr>';return;}
  rows.innerHTML=filtered.map(t=>{
   const tokenText=(t.tokenTransfers||[]).length?t.tokenTransfers.map(x=>txTokenIcon(x.token)+' <b>'+esc(x.token)+'</b> '+esc(x.amount)).join('<br>'):txTokenIcon('ETH')+' <b>ETH</b> '+esc(t.value);
   const target=(t.tokenTransfers||[]).length?(t.tokenTransfers.map(x=>esc(txShort(x.to))).join('<br>')):esc(txShort(t.to));
@@ -23,11 +23,11 @@ function txRender(){
  }).join('');
 }
 async function txLoadRecent(){
- const rows=tx$('tx-rows'),summary=tx$('tx-summary');rows.innerHTML='<tr><td colspan="6" class="tx-empty">Consultando Anvil…</td></tr>';
+ const rows=tx$('tx-rows'),summary=tx$('tx-summary');rows.innerHTML='<tr><td colspan="7" class="tx-empty">Consultando Anvil…</td></tr>';
  try{const d=await api('/api/admin/transactions/recent?limit=20');txData=d.transactions||[];
   summary.textContent='Chain ID '+d.chainId+' · Bloque '+Number(d.latestBlock).toLocaleString()+' · '+d.scannedBlocks+' bloques · '+txData.length+' transacciones';
   txRender();
- }catch(e){summary.textContent='No se pudo consultar Anvil';rows.innerHTML='<tr><td colspan="6" class="tx-empty">'+esc(e.message)+'</td></tr>';}
+ }catch(e){summary.textContent='No se pudo consultar Anvil';rows.innerHTML='<tr><td colspan="7" class="tx-empty">'+esc(e.message)+'</td></tr>';}
 }
 function txField(label,value,copy=false){
  const shown=value===null||value===undefined||value===''?'—':String(value);
