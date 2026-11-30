@@ -194,8 +194,10 @@ app.get('/api/address/:address/token-transfers', async (req, res) => {
   if (!isAddress(req.params.address)) return res.status(400).json({ error: 'Invalid Ethereum address.' });
   try {
     const snap = await resolveAddress(req.params.address, String(req.query.source || ''));
+    const params = new URLSearchParams({ items_count: '50' });
+    if (req.query.cursor) params.set('cursor', String(req.query.cursor));
     const page = await getJson(urlFor(snap.source === 'mainnet' ? MAINNET_API : FORK_API,
-      `addresses/${req.params.address}/token-transfers`, '?items_count=50'), 'address token transfers');
+      `addresses/${req.params.address}/token-transfers`, `?${params}`), 'address token transfers');
     return res.json({ source: snap.source, ...(page.data || { items: [] }) });
   } catch (error) { return sendError(res, error); }
 });
@@ -346,31 +348,24 @@ app.get('/api/admin/overview', requireAdminSession, async (_req, res) => {
 app.get('/api/admin/wallet/:address', requireAdminSession, async (req, res) => {
   const address = req.params.address;
   if (!isAddress(address)) return res.status(400).json({ error: 'Invalid Ethereum address.' });
-  const call = async (method, params) => {
-    const response = await fetch(`${MAINNETPROETECH_URL}/rpc`, {
-      method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
-      signal: AbortSignal.timeout(8000)
-    });
-    if (!response.ok) throw new Error(`Private RPC returned HTTP ${response.status}`);
-    const body = await response.json();
-    if (body.error) throw new Error(body.error.message || 'RPC request failed');
-    return body.result;
-  };
   try {
-    const data = '0x70a08231' + address.slice(2).toLowerCase().padStart(64, '0');
-    const [chainId, eth, usdt, nonce] = await Promise.all([
-      call('eth_chainId', []), call('eth_getBalance', [address, 'latest']),
-      call('eth_call', [{ to: USDT, data }, 'latest']), call('eth_getTransactionCount', [address, 'latest'])
-    ]);
+    // Reuse the unified resolver: Mainnet first, then Fork only when Mainnet has no activity.
+    const snapshot = await resolveAddress(address);
+    const selectedApi = snapshot.source === 'mainnet' ? MAINNET_API : FORK_API;
+    const nonce = snapshot.source === 'fork' && FORK_RPC
+      ? Number.parseInt(await rpc(FORK_RPC, 'eth_getTransactionCount', [address, 'latest']), 16)
+      : snapshot.counts.transactions;
     return res.json({
-      address, chainId: Number.parseInt(chainId, 16),
-      eth: formatUnits(hexToDecimal(eth), 18), ethRaw: hexToDecimal(eth),
-      usdt: formatUnits(hexToDecimal(usdt), 6), usdtRaw: hexToDecimal(usdt),
-      transactionCount: Number.parseInt(nonce, 16)
+      address, source: snapshot.source, chainId: snapshot.source === 'fork' ? 1 : 1,
+      balances: snapshot.balances, transactionCount: nonce,
+      counts: snapshot.counts, transactions: snapshot.transactions,
+      tokenTransfers: snapshot.tokenTransfers,
+      transactionsNext: snapshot.transactionsNext,
+      tokenTransfersNext: snapshot.tokenTransfersNext,
+      indexerConfigured: Boolean(selectedApi)
     });
   } catch (error) {
-    return res.status(503).json({ error: String(error.message || 'Wallet lookup failed').slice(0, 240) });
+    return res.status(502).json({ error: String(error.message || 'Wallet lookup failed').slice(0, 240) });
   }
 });
 
