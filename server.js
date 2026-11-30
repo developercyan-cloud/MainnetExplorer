@@ -2,6 +2,7 @@ import express from 'express';
 import helmet from 'helmet';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createHmac, scryptSync, timingSafeEqual } from 'node:crypto';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -209,5 +210,176 @@ app.get('/api/block/:id', async (req, res) => {
   try { const f = await findBlock(id, String(req.query.source || '')); return f ? res.json(f) : res.status(404).json({ error: 'Block not found.' }); }
   catch (error) { return sendError(res, error); }
 });
+
+/* Read-only administrator console. Mutating Anvil operations are intentionally not exposed here. */
+const ADMIN_USERNAME = process.env.ADMIN_USERNAME || '';
+const ADMIN_PASSWORD_HASH = process.env.ADMIN_PASSWORD_HASH || '';
+const ADMIN_SESSION_SECRET = process.env.ADMIN_SESSION_SECRET || '';
+const MAINNETPROETECH_URL = (process.env.MAINNETPROETECH_URL || 'http://mainnetproetech.railway.internal:8080').replace(/\\/$/, '');
+const ADMIN_SESSION_TTL_SECONDS = 8 * 60 * 60;
+const ADMIN_LOGIN_WINDOW_MS = 15 *  60 * 1000;
+const ADMIN_LOGIN_MAX = 8;
+const loginAttempts = new Map();
+const adminReady = Boolean(ADMIN_USERNAME && ADMIN_PASSWORD_HASH && ADMIN_SESSION_SECRET.length >= 32);
+const adminCookie = 'mnl_admin_session';
+
+function safeEqual(a, b) {
+  const left = Buffer.from(String(a));
+  const right = Buffer.from(String(b));
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+function signAdminPayload(payload) {
+  return createHmac('sha256', ADMIN_SESSION_SECRET).update(payload).digest('base64url');
+}
+function makeAdminSession(username) {
+  const payload = Buffer.from(JSON.stringify({
+    username, exp: Math.floor(Date.now() / 1000) + ADMIN_SESSION_TTL_SECONDS,
+    csrf: Buffer.from(cryptoRandomBytes(24)).toString('base64url')
+  })).toString('base64url');
+  return { token: payload + '.' + signAdminPayload(payload) };
+}
+function cryptoRandomBytes(size) {
+  // Kept behind a tiny helper to make the session payload generation explicit.
+  return globalThis.crypto?.getRandomValues
+    ? Buffer.from(globalThis.crypto.getRandomValues(new Uint8Array(size)))
+    : Buffer.from(Array.from({length:size}, () => Math.floor(Math.random()*256)));
+}
+function readAdminSession(req) {
+  if (!adminReady) return null;
+  const raw = String(req.headers.cookie || '').split(';').map(v => v.trim()).find(v => v.startsWith(adminCookie + '='));
+  if (!raw) return null;
+  const token = decodeURIComponent(raw.slice(adminCookie.length + 1));
+  const parts = token.split('.');
+  if (parts.length !== 2 || !safeEqual(signAdminPayload(parts[0]), parts[1])) return null;
+  try {
+    const data = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
+    if (!data.username || data.username !== ADMIN_USERNAME || !data.csrf || data.exp < Math.floor(Date.now()/1000)) return null;
+    return data;
+  } catch { return null; }
+}
+function requireAdminSession(req, res, next) {
+  const session = readAdminSession(req);
+  if (!session) return res.status(401).json({ error: 'Admin authentication required.' });
+  req.adminSession = session;
+  next();
+}
+function requireAdminCsrf(req, res, next) {
+  if (!safeEqual(req.get('x-csrf-token') || '', req.adminSession.csrf)) {
+    return res.status(403).json({ error: 'Invalid CSRF token.' });
+  }
+  next();
+}
+function verifyAdminPassword(password) {
+  const parts = ADMIN_PASSWORD_HASH.split('
+app.listen(PORT, '0.0.0.0', () => console.log(`MainNet Lab Unified Explorer listening on ${PORT}`));
+);
+  if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
+  try {
+    const salt = Buffer.from(parts[1], 'hex');
+    const expected = Buffer.from(parts[2], 'hex');
+    if (salt.length < 16 || expected.length !== 64) return false;
+    const actual = scryptSync(password, salt, expected.length);
+    return timingSafeEqual(actual, expected);
+  } catch { return false; }
+}
+function loginAllowed(ip) {
+  const now = Date.now();
+  const old = loginAttempts.get(ip) || { count: 0, start: now };
+  if (now - old.start > ADMIN_LOGIN_WINDOW_MS) {
+    loginAttempts.set(ip, { count: 1, start: now });
+    return true;
+  }
+  if (old.count >= ADMIN_LOGIN_MAX) return false;
+  old.count += 1;
+  loginAttempts.set(ip, old);
+  return true;
+}
+function setAdminCookie(res, token) {
+  res.setHeader('Set-Cookie', `${adminCookie}=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${ADMIN_SESSION_TTL_SECONDS}`);
+}
+app.get('/admin', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'admin.html')));
+app.post('/api/admin/login', (req, res) => {
+  if (!adminReady) return res.status(503).json({ error: 'Admin console is not configured. Set ADMIN_USERNAME, ADMIN_PASSWORD_HASH and ADMIN_SESSION_SECRET.' });
+  const ip = req.ip || req.socket.remoteAddress || 'unknown';
+  if (!loginAllowed(ip)) return res.status(429).json({ error: 'Too many login attempts. Try again in 15 minutes.' });
+  const username = String(req.body?.username || '');
+  const password = String(req.body?.password || '');
+  if (!safeEqual(username, ADMIN_USERNAME) || !verifyAdminPassword(password)) {
+    console.warn('ADMIN_LOGIN_FAILED', { ip, at: new Date().toISOString() });
+    return res.status(401).json({ error: 'Invalid username or password.' });
+  }
+  loginAttempts.delete(ip);
+  const session = makeAdminSession(username);
+  setAdminCookie(res, session.token);
+  console.info('ADMIN_LOGIN_SUCCESS', { username, ip, at: new Date().toISOString() });
+  return res.json({ ok: true, username, expiresIn: ADMIN_SESSION_TTL_SECONDS });
+});
+app.get('/api/admin/session', requireAdminSession, (req, res) => res.json({
+  authenticated: true, username: req.adminSession.username, csrfToken: req.adminSession.csrf,
+  expiresAt: new Date(req.adminSession.exp * 1000).toISOString()
+}));
+app.post('/api/admin/logout', requireAdminSession, requireAdminCsrf, (req, res) => {
+  res.setHeader('Set-Cookie', `${adminCookie}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0`);
+  console.info('ADMIN_LOGOUT', { username: req.adminSession.username, at: new Date().toISOString() });
+  res.json({ ok: true });
+});
+app.get('/api/admin/overview', requireAdminSession, async (_req, res) => {
+  try {
+    const response = await fetch(`${MAINNETPROETECH_URL}/health`, {
+      headers: { accept: 'application/json' }, signal: AbortSignal.timeout(8000)
+    });
+    if (!response.ok) throw new Error(`MainnetProEtech health returned HTTP ${response.status}`);
+    const health = await response.json();
+    return res.json({
+      explorer: { ok: true, service: 'MainNet Lab Explorer' },
+      anvil: {
+        ok: health.ok === true, chainId: Number(health.chainId || 0),
+        blockNumber: Number(health.blockNumber || 0),
+        network: 'Isolated Ethereum Mainnet fork',
+        warning: 'TEST ENVIRONMENT ONLY — balances are virtual and are not real funds.'
+      },
+      connection: { mode: 'Railway private network', reachable: true }
+    });
+  } catch (error) {
+    console.warn('ADMIN_OVERVIEW_UPSTREAM_ERROR', String(error.message || error));
+    return res.status(503).json({
+      explorer: { ok: true, service: 'MainNet Lab Explorer' },
+      anvil: { ok: false, chainId: null, blockNumber: null, warning: 'TEST ENVIRONMENT ONLY' },
+      connection: { mode: 'Railway private network', reachable: false },
+      error: 'Could not reach MainnetProEtech over the private network.'
+    });
+  }
+});
+app.get('/api/admin/wallet/:address', requireAdminSession, async (req, res) => {
+  const address = req.params.address;
+  if (!isAddress(address)) return res.status(400).json({ error: 'Invalid Ethereum address.' });
+  const call = async (method, params) => {
+    const response = await fetch(`${MAINNETPROETECH_URL}/rpc`, {
+      method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!response.ok) throw new Error(`Private RPC returned HTTP ${response.status}`);
+    const body = await response.json();
+    if (body.error) throw new Error(body.error.message || 'RPC request failed');
+    return body.result;
+  };
+  try {
+    const data = '0x70a08231' + address.slice(2).toLowerCase().padStart(64, '0');
+    const [chainId, eth, usdt, nonce] = await Promise.all([
+      call('eth_chainId', []), call('eth_getBalance', [address, 'latest']),
+      call('eth_call', [{ to: USDT, data }, 'latest']), call('eth_getTransactionCount', [address, 'latest'])
+    ]);
+    return res.json({
+      address, chainId: Number.parseInt(chainId, 16),
+      eth: formatUnits(hexToDecimal(eth), 18), ethRaw: hexToDecimal(eth),
+      usdt: formatUnits(hexToDecimal(usdt), 6), usdtRaw: hexToDecimal(usdt),
+      transactionCount: Number.parseInt(nonce, 16)
+    });
+  } catch (error) {
+    return res.status(503).json({ error: String(error.message || 'Wallet lookup failed').slice(0, 240) });
+  }
+});
+
 app.get('*', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 app.listen(PORT, '0.0.0.0', () => console.log(`MainNet Lab Unified Explorer listening on ${PORT}`));
