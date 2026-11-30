@@ -386,11 +386,14 @@ app.get('/api/admin/wallet/:address', requireAdminSession, async (req, res) => {
       tokenTransfers = scanned.tokenTransfers;
       forkScan = scanned.scan;
     }
+    const accountNonce = snapshot.source === 'fork' && FORK_RPC
+      ? Number.parseInt(await rpc(FORK_RPC, 'eth_getTransactionCount', [address, 'latest']), 16)
+      : null;
     const transactionCount = Math.max(Number(snapshot.counts.transactions || 0), transactions.length);
     const transferCount = Math.max(Number(snapshot.counts.tokenTransfers || 0), tokenTransfers.length);
     return res.json({
       address, source: snapshot.source, chainId: 1,
-      balances: snapshot.balances, transactionCount,
+      balances: snapshot.balances, transactionCount, accountNonce,
       counts: { ...snapshot.counts, transactions: transactionCount, tokenTransfers: transferCount },
       transactions, tokenTransfers, forkScan,
       transactionsNext: snapshot.transactionsNext,
