@@ -410,6 +410,7 @@ app.get('/api/admin/transactions/recent', requireAdminSession, async (req, res) 
       adminRpc('eth_getBlockByNumber', [`0x${n.toString(16)}`, true])));
     const txs = blocks.filter(Boolean).flatMap(block => (block.transactions || []).map(tx => ({
       hash: tx.hash, from: tx.from, to: tx.to, value: formatUnits(hexToDecimal(tx.value), 18),
+      timestamp: block.timestamp ? Number.parseInt(block.timestamp, 16) : null,
       nonce: Number.parseInt(tx.nonce || '0x0', 16),
       blockNumber: Number.parseInt(tx.blockNumber || block.number, 16),
       gas: tx.gas ? Number.parseInt(tx.gas, 16) : null,
@@ -445,9 +446,11 @@ app.get('/api/admin/transaction/:hash', requireAdminSession, async (req, res) =>
     ]);
     if (!transaction) return res.status(404).json({ error: 'Transaction not found in the test fork.' });
     const transfers = decodeTokenTransfers(receipt);
+    const txBlock = transaction.blockNumber ? await adminRpc('eth_getBlockByNumber', [transaction.blockNumber, false]) : null;
     return res.json({
       transaction: {
         hash: transaction.hash, from: transaction.from, to: transaction.to,
+        timestamp: txBlock?.timestamp ? Number.parseInt(txBlock.timestamp, 16) : null,
         value: formatUnits(hexToDecimal(transaction.value), 18) + ' ETH',
         nonce: Number.parseInt(transaction.nonce || '0x0', 16),
         blockNumber: transaction.blockNumber ? Number.parseInt(transaction.blockNumber, 16) : null,
