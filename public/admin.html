@@ -28,10 +28,19 @@
 <div class="section-title"><div><div class="eyebrow">CHAIN EXPLORER</div><h2>Transacciones y bloques</h2></div><span class="muted">Consulta de solo lectura</span></div>
 <form id="lookup-form" class="panel search"><input id="lookup-value" placeholder="Hash de transacción o número de bloque" spellcheck="false" autocomplete="off" required><button class="primary" type="submit">Buscar</button></form>
 <div id="lookup-result" class="panel result hidden"></div>
+
+<div class="section-title"><div><div class="eyebrow">LIVE FORK ACTIVITY</div><h2>Transaction Monitor</h2></div><span class="muted">Anvil · Solo lectura</span></div>
+<div class="panel">
+  <div class="tx-toolbar"><span id="tx-summary" class="muted">Cargando actividad reciente…</span><button id="tx-refresh" class="quiet" type="button">Actualizar</button></div>
+  <div class="tx-table-wrap"><table class="tx-table"><thead><tr><th>HASH</th><th>BLOQUE</th><th>FROM</th><th>TO</th><th>VALOR</th></tr></thead><tbody id="tx-rows"><tr><td colspan="5" class="tx-empty">Consultando bloques recientes…</td></tr></tbody></table></div>
+  <form id="tx-search-form" class="search" style="margin-top:14px"><input id="tx-search-hash" placeholder="Consultar hash de transacción (0x…)" spellcheck="false" autocomplete="off" required><button class="primary" type="submit">Ver detalles</button></form>
+  <div id="tx-detail" class="result tx-detail hidden"></div>
+</div>
 <div class="footnote">Las funciones de fondeo, transferencias y snapshots no están habilitadas en esta primera fase.</div>
 </section>
 </main>
 <footer><span>MAINNET LAB · ADMIN</span><span>SECURE SERVER-SIDE SESSION</span></footer>
 </div>
 <script src="/admin.js" defer></script>
+<script src="/transaction-monitor.js" defer></script>
 </body></html>
