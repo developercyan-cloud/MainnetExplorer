@@ -215,7 +215,7 @@ app.get('/api/block/:id', async (req, res) => {
 const ADMIN_USERNAME = process.env.ADMIN_USERNAME || '';
 const ADMIN_PASSWORD_HASH = process.env.ADMIN_PASSWORD_HASH || '';
 const ADMIN_SESSION_SECRET = process.env.ADMIN_SESSION_SECRET || '';
-const MAINNETPROETECH_URL = (process.env.MAINNETPROETECH_URL || 'http://mainnetproetech.railway.internal:8080').replace(/\\/$/, '');
+const MAINNETPROETECH_URL = (process.env.MAINNETPROETECH_URL || 'http://mainnetproetech.railway.internal:8080').replace(/\/$/, '');
 const ADMIN_SESSION_TTL_SECONDS = 8 * 60 * 60;
 const ADMIN_LOGIN_WINDOW_MS = 15 *  60 * 1000;
 const ADMIN_LOGIN_MAX = 8;
@@ -265,9 +265,7 @@ function requireAdminCsrf(req, res, next) {
   next();
 }
 function verifyAdminPassword(password) {
-  const parts = ADMIN_PASSWORD_HASH.split('
-app.listen(PORT, '0.0.0.0', () => console.log(`MainNet Lab Unified Explorer listening on ${PORT}`));
-);
+  const parts = ADMIN_PASSWORD_HASH.split('$');
   if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
   try {
     const salt = Buffer.from(parts[1], 'hex');
