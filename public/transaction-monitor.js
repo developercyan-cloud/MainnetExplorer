@@ -16,4 +16,13 @@ async function txDetails(hash){
 tx$('tx-refresh').addEventListener('click',txLoadRecent);
 tx$('tx-rows').addEventListener('click',e=>{const b=e.target.closest('[data-hash]');if(b){tx$('tx-search-hash').value=b.dataset.hash;txDetails(b.dataset.hash);}});
 tx$('tx-search-form').addEventListener('submit',e=>{e.preventDefault();txDetails(tx$('tx-search-hash').value.trim());});
-document.addEventListener('DOMContentLoaded',()=>{if(tx$('tx-rows'))txLoadRecent();});
+const txDashboard=tx$('dashboard-view');
+if(txDashboard){
+ const txObserver=new MutationObserver(()=>{
+  if(!txDashboard.classList.contains('hidden') && !txDashboard.dataset.txLoaded){
+   txDashboard.dataset.txLoaded='1';txLoadRecent();
+  }
+ });
+ txObserver.observe(txDashboard,{attributes:true,attributeFilter:['class']});
+ if(!txDashboard.classList.contains('hidden')){txDashboard.dataset.txLoaded='1';txLoadRecent();}
+}
