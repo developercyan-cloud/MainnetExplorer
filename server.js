@@ -459,34 +459,40 @@ async function scanForkWalletHistory(address) {
 
   // ERC-20 transfers may not mention the wallet in tx.from/tx.to.
   // Search indexed Transfer event topics for the wallet as sender and recipient.
+  // The configured free RPC tier accepts eth_getLogs ranges of at most 10 blocks.
+  // Split every token/topic query into compliant chunks to avoid HTTP 400 errors.
+  const logChunkSize = 10;
   for (const [contract, token] of Object.entries(TX_TOKENS)) {
     for (const walletTopic of [1, 2]) {
       const topics = walletTopic === 1
         ? [TRANSFER_TOPIC, padded]
         : [TRANSFER_TOPIC, null, padded];
-      const logs = await rpc(FORK_RPC, 'eth_getLogs', [{
-        fromBlock: `0x${start.toString(16)}`,
-        toBlock: `0x${latest.toString(16)}`,
-        address: contract,
-        topics
-      }]);
-      for (const log of logs || []) {
-        const from = '0x' + log.topics[1].slice(-40);
-        const to = '0x' + log.topics[2].slice(-40);
-        const raw = hexToDecimal(log.data);
-        const transfer = {
-          token: token.symbol, contract, from, to, raw,
-          amount: formatUnits(raw, token.decimals)
-        };
-        const existing = found.get(log.transactionHash) || {
-          hash: log.transactionHash,
-          timestamp: null,
-          blockNumber: Number.parseInt(log.blockNumber, 16),
-          from: null, to: contract, value: '0',
-          status: 'UNKNOWN', token: token.symbol
-        };
-        existing.tokenTransfers = [...(existing.tokenTransfers || []), transfer];
-        found.set(log.transactionHash, existing);
+      for (let logFrom = start; logFrom <= latest; logFrom += logChunkSize) {
+        const logTo = Math.min(latest, logFrom + logChunkSize - 1);
+        const logs = await rpc(FORK_RPC, 'eth_getLogs', [{
+          fromBlock: `0x${logFrom.toString(16)}`,
+          toBlock: `0x${logTo.toString(16)}`,
+          address: contract,
+          topics
+        }]);
+        for (const log of logs || []) {
+          const from = '0x' + log.topics[1].slice(-40);
+          const to = '0x' + log.topics[2].slice(-40);
+          const raw = hexToDecimal(log.data);
+          const transfer = {
+            token: token.symbol, contract, from, to, raw,
+            amount: formatUnits(raw, token.decimals)
+          };
+          const existing = found.get(log.transactionHash) || {
+            hash: log.transactionHash,
+            timestamp: null,
+            blockNumber: Number.parseInt(log.blockNumber, 16),
+            from: null, to: contract, value: '0',
+            status: 'UNKNOWN', token: token.symbol
+          };
+          existing.tokenTransfers = [...(existing.tokenTransfers || []), transfer];
+          found.set(log.transactionHash, existing);
+        }
       }
     }
   }
