@@ -29,3 +29,12 @@
 .tx-input pre{max-height:260px;overflow:auto;padding:12px;background:#060c15;border-radius:8px}
 .tx-detail-loading{padding:22px;color:var(--muted);text-align:center}
 @media(max-width:760px){.tx-detail-grid{grid-template-columns:1fr}.tx-address-row{grid-template-columns:48px minmax(0,1fr)}.tx-address-row .tx-copy{grid-column:2;justify-self:start}.tx-detail-head{align-items:flex-start}}
+
+/* Token identity and timestamp */
+.tx-token-icon{display:inline-grid;place-items:center;vertical-align:middle;width:22px;height:22px;margin-right:5px;border-radius:50%;font-size:14px;font-weight:900;background:#243650;color:#dceaff;border:1px solid #52709a}
+.tx-token-usdt{background:#123c38;color:#55d9b4;border-color:#267e6d}
+.tx-token-usdc{background:#142f5d;color:#72aaff;border-color:#386fba}
+.tx-token-eth{background:#302d58;color:#c4b9ff;border-color:#655ba4}
+.tx-date-cell{white-space:nowrap;font-size:11px;color:#b8c9df}
+.tx-table{min-width:900px}
+.tx-transfer-top .tx-token-icon{width:26px;height:26px}
