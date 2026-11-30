@@ -426,13 +426,15 @@ function decodeTokenTransfers(receipt) {
 // Bounded, read-only fallback for wallet history when the Fork indexer has no rows.
 async function scanForkWalletHistory(address) {
   const latest = Number.parseInt(await rpc(FORK_RPC, 'eth_blockNumber'), 16);
-  // Keep the synchronous admin lookup bounded so the browser never waits on thousands of RPC calls.
   const configured = Number.parseInt(process.env.FORK_WALLET_SCAN_BLOCKS || '100', 10);
   const maxBlocks = Math.min(500, Math.max(1, Number.isFinite(configured) ? configured : 100));
   const start = Math.max(0, latest - maxBlocks + 1);
   const target = address.toLowerCase();
+  const padded = '0x' + target.slice(2).padStart(64, '0');
   const found = new Map();
   let scannedBlocks = 0;
+
+  // First collect native ETH transactions from recent Fork blocks.
   const batchSize = 4;
   for (let fromBlock = latest; fromBlock >= start; fromBlock -= batchSize) {
     const nums = Array.from({ length: Math.min(batchSize, fromBlock - start + 1) }, (_, i) => fromBlock - i);
@@ -454,18 +456,69 @@ async function scanForkWalletHistory(address) {
       }
     }
   }
+
+  // ERC-20 transfers may not mention the wallet in tx.from/tx.to.
+  // Search indexed Transfer event topics for the wallet as sender and recipient.
+  for (const [contract, token] of Object.entries(TX_TOKENS)) {
+    for (const walletTopic of [1, 2]) {
+      const topics = walletTopic === 1
+        ? [TRANSFER_TOPIC, padded]
+        : [TRANSFER_TOPIC, null, padded];
+      const logs = await rpc(FORK_RPC, 'eth_getLogs', [{
+        fromBlock: `0x${start.toString(16)}`,
+        toBlock: `0x${latest.toString(16)}`,
+        address: contract,
+        topics
+      }]);
+      for (const log of logs || []) {
+        const from = '0x' + log.topics[1].slice(-40);
+        const to = '0x' + log.topics[2].slice(-40);
+        const raw = hexToDecimal(log.data);
+        const transfer = {
+          token: token.symbol, contract, from, to, raw,
+          amount: formatUnits(raw, token.decimals)
+        };
+        const existing = found.get(log.transactionHash) || {
+          hash: log.transactionHash,
+          timestamp: null,
+          blockNumber: Number.parseInt(log.blockNumber, 16),
+          from: null, to: contract, value: '0',
+          status: 'UNKNOWN', token: token.symbol
+        };
+        existing.tokenTransfers = [...(existing.tokenTransfers || []), transfer];
+        found.set(log.transactionHash, existing);
+      }
+    }
+  }
+
   const transactions = [];
   for (const tx of found.values()) {
     try {
-      const receipt = await rpc(FORK_RPC, 'eth_getTransactionReceipt', [tx.hash]);
-      const transfers = decodeTokenTransfers(receipt).filter(t =>
+      const [receipt, fullTx] = await Promise.all([
+        rpc(FORK_RPC, 'eth_getTransactionReceipt', [tx.hash]),
+        rpc(FORK_RPC, 'eth_getTransactionByHash', [tx.hash])
+      ]);
+      const transfers = tx.tokenTransfers || decodeTokenTransfers(receipt).filter(t =>
         t.from.toLowerCase() === target || t.to.toLowerCase() === target);
-      transactions.push({ ...tx, status: receipt?.status === '0x1' ? 'SUCCESS' : receipt?.status === '0x0' ? 'FAILED' : 'UNKNOWN',
+      const block = tx.timestamp == null && tx.blockNumber != null
+        ? await rpc(FORK_RPC, 'eth_getBlockByNumber', [`0x${tx.blockNumber.toString(16)}`, false])
+        : null;
+      transactions.push({
+        ...tx,
+        from: fullTx?.from || tx.from,
+        to: fullTx?.to || tx.to,
+        value: fullTx?.value ? formatUnits(hexToDecimal(fullTx.value), 18) : tx.value,
+        timestamp: tx.timestamp ?? (block?.timestamp ? Number.parseInt(block.timestamp, 16) : null),
+        status: receipt?.status === '0x1' ? 'SUCCESS' : receipt?.status === '0x0' ? 'FAILED' : 'UNKNOWN',
         tokenTransfers: transfers,
-        asset: transfers.length ? transfers.map(t => t.token).filter((v,i,a)=>a.indexOf(v)===i).join(', ') : 'ETH',
-        displayAmount: transfers.length ? transfers.map(t => `${t.amount} ${t.token}`).join(' · ') : `${tx.value} ETH` });
-    } catch { transactions.push(tx); }
+        asset: transfers.length ? [...new Set(transfers.map(t => t.token))].join(', ') : 'ETH',
+        displayAmount: transfers.length ? transfers.map(t => `${t.amount} ${t.token}`).join(' · ') : `${tx.value} ETH`
+      });
+    } catch {
+      transactions.push(tx);
+    }
   }
+  transactions.sort((a, b) => (b.blockNumber || 0) - (a.blockNumber || 0));
   const tokenTransfers = transactions.flatMap(tx => (tx.tokenTransfers || []).map(t => ({
     transaction_hash: tx.hash, timestamp: tx.timestamp, from: t.from, to: t.to,
     token: { symbol: t.token, decimals: TX_TOKENS[String(t.contract).toLowerCase()]?.decimals || 6 },
@@ -474,7 +527,7 @@ async function scanForkWalletHistory(address) {
   return { transactions, tokenTransfers, scan: {
     fromBlock: start, toBlock: latest, scannedBlocks,
     limited: start > 0,
-    note: start > 0 ? 'Escaneo limitado al rango reciente configurado.' : 'Se revisó desde el bloque génesis.'
+    note: start > 0 ? 'Escaneo de bloques y eventos Transfer limitado al rango reciente configurado.' : 'Se revisó desde el bloque génesis.'
   }};
 }
 async function adminRpc(method, params = []) {
