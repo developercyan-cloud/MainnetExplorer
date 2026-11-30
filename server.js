@@ -392,12 +392,12 @@ function decodeTokenTransfers(receipt) {
   });
 }
 async function adminRpc(method, params = []) {
-  const response = await fetch(\`\${MAINNETPROETECH_URL}/rpc\`, {
+  const response = await fetch(`${MAINNETPROETECH_URL}/rpc`, {
     method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
     signal: AbortSignal.timeout(10000)
   });
-  if (!response.ok) throw new Error(\`Private RPC HTTP \${response.status}\`);
+  if (!response.ok) throw new Error(`Private RPC HTTP ${response.status}`);
   const body = await response.json();
   if (body.error) throw new Error(body.error.message || 'Private RPC request failed');
   return body.result;
@@ -407,7 +407,7 @@ app.get('/api/admin/transactions/recent', requireAdminSession, async (req, res) 
   try {
     const latest = Number.parseInt(await adminRpc('eth_blockNumber'), 16);
     const blocks = await Promise.all(Array.from({length: 12}, (_, i) => latest - i).filter(n => n >= 0).map(n =>
-      adminRpc('eth_getBlockByNumber', [\`0x\${n.toString(16)}\`, true])));
+      adminRpc('eth_getBlockByNumber', [`0x${n.toString(16)}`, true])));
     const txs = blocks.filter(Boolean).flatMap(block => (block.transactions || []).map(tx => ({
       hash: tx.hash, from: tx.from, to: tx.to, value: formatUnits(hexToDecimal(tx.value), 18),
       nonce: Number.parseInt(tx.nonce || '0x0', 16),
@@ -425,10 +425,10 @@ app.get('/api/admin/transactions/recent', requireAdminSession, async (req, res) 
             ? formatUnits((BigInt(receipt.gasUsed) * BigInt(tx.gasPrice)).toString(), 18) : null,
           tokenTransfers: transfers,
           asset: transfers.length ? transfers.map(t => t.token).filter((v,i,a)=>a.indexOf(v)===i).join(', ') : 'ETH',
-          displayAmount: transfers.length ? transfers.map(t => \`\${t.amount} \${t.token}\`).join(' · ') : \`\${tx.value} ETH\`
+          displayAmount: transfers.length ? transfers.map(t => `${t.amount} ${t.token}`).join(' · ') : `${tx.value} ETH`
         };
       } catch {
-        return { ...tx, status: 'UNKNOWN', gasUsed: null, feeEth: null, tokenTransfers: [], asset: 'ETH', displayAmount: \`\${tx.value} ETH\` };
+        return { ...tx, status: 'UNKNOWN', gasUsed: null, feeEth: null, tokenTransfers: [], asset: 'ETH', displayAmount: `${tx.value} ETH` };
       }
     }));
     return res.json({ chainId: 1, latestBlock: latest, scannedBlocks: blocks.filter(Boolean).length, transactions: enriched });
