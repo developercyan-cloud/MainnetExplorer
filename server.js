@@ -423,19 +423,19 @@ function decodeTokenTransfers(receipt) {
 // Bounded, read-only fallback for wallet history when the Fork indexer has no rows.
 async function scanForkWalletHistory(address) {
   const latest = Number.parseInt(await rpc(FORK_RPC, 'eth_blockNumber'), 16);
-  const configured = Number.parseInt(process.env.FORK_WALLET_SCAN_BLOCKS || '5000', 10);
-  const maxBlocks = Math.min(20000, Math.max(1, Number.isFinite(configured) ? configured : 5000));
+  // Keep the synchronous admin lookup bounded so the browser never waits on thousands of RPC calls.
+  const configured = Number.parseInt(process.env.FORK_WALLET_SCAN_BLOCKS || '100', 10);
+  const maxBlocks = Math.min(500, Math.max(1, Number.isFinite(configured) ? configured : 100));
   const start = Math.max(0, latest - maxBlocks + 1);
   const target = address.toLowerCase();
   const found = new Map();
   let scannedBlocks = 0;
-  const batchSize = 2;
+  const batchSize = 4;
   for (let fromBlock = latest; fromBlock >= start; fromBlock -= batchSize) {
     const nums = Array.from({ length: Math.min(batchSize, fromBlock - start + 1) }, (_, i) => fromBlock - i);
-    const blocks = [];
-    for (const n of nums) {
-      blocks.push(await rpc(FORK_RPC, 'eth_getBlockByNumber', [`0x${n.toString(16)}`, true]));
-    }
+    const blocks = await Promise.all(nums.map(n =>
+      rpc(FORK_RPC, 'eth_getBlockByNumber', [`0x${n.toString(16)}`, true])
+    ));
     scannedBlocks += nums.length;
     for (const block of blocks.filter(Boolean)) {
       const timestamp = block.timestamp ? Number.parseInt(block.timestamp, 16) : null;
