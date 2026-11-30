@@ -360,11 +360,22 @@ app.get('/api/admin/wallet/:address', requireAdminSession, async (req, res) => {
     // Reuse the unified resolver: Mainnet first, then Fork only when Mainnet has no activity.
     const snapshot = await resolveAddress(address);
     const selectedApi = snapshot.source === 'mainnet' ? MAINNET_API : FORK_API;
+    let transactions = snapshot.transactions || [];
+    let tokenTransfers = snapshot.tokenTransfers || [];
+    let forkScan = null;
+    if (snapshot.source === 'fork' && FORK_RPC && transactions.length === 0 && tokenTransfers.length === 0) {
+      const scanned = await scanForkWalletHistory(address);
+      transactions = scanned.transactions;
+      tokenTransfers = scanned.tokenTransfers;
+      forkScan = scanned.scan;
+    }
+    const transactionCount = Math.max(Number(snapshot.counts.transactions || 0), transactions.length);
+    const transferCount = Math.max(Number(snapshot.counts.tokenTransfers || 0), tokenTransfers.length);
     return res.json({
       address, source: snapshot.source, chainId: 1,
-      balances: snapshot.balances, transactionCount: snapshot.counts.transactions,
-      counts: snapshot.counts, transactions: snapshot.transactions,
-      tokenTransfers: snapshot.tokenTransfers,
+      balances: snapshot.balances, transactionCount,
+      counts: { ...snapshot.counts, transactions: transactionCount, tokenTransfers: transferCount },
+      transactions, tokenTransfers, forkScan,
       transactionsNext: snapshot.transactionsNext,
       tokenTransfersNext: snapshot.tokenTransfersNext,
       indexerConfigured: Boolean(selectedApi)
@@ -390,6 +401,59 @@ function decodeTokenTransfers(receipt) {
     const raw = hexToDecimal(log.data);
     return [{ token: token.symbol, contract: log.address, from, to, raw, amount: formatUnits(raw, token.decimals) }];
   });
+}
+
+// Bounded, read-only fallback for wallet history when the Fork indexer has no rows.
+async function scanForkWalletHistory(address) {
+  const latest = Number.parseInt(await rpc(FORK_RPC, 'eth_blockNumber'), 16);
+  const configured = Number.parseInt(process.env.FORK_WALLET_SCAN_BLOCKS || '5000', 10);
+  const maxBlocks = Math.min(20000, Math.max(1, Number.isFinite(configured) ? configured : 5000));
+  const start = Math.max(0, latest - maxBlocks + 1);
+  const target = address.toLowerCase();
+  const found = new Map();
+  let scannedBlocks = 0;
+  const batchSize = 12;
+  for (let fromBlock = latest; fromBlock >= start; fromBlock -= batchSize) {
+    const nums = Array.from({ length: Math.min(batchSize, fromBlock - start + 1) }, (_, i) => fromBlock - i);
+    const blocks = await Promise.all(nums.map(n =>
+      rpc(FORK_RPC, 'eth_getBlockByNumber', [`0x${n.toString(16)}`, true]).catch(() => null)
+    ));
+    scannedBlocks += nums.length;
+    for (const block of blocks.filter(Boolean)) {
+      const timestamp = block.timestamp ? Number.parseInt(block.timestamp, 16) : null;
+      for (const tx of block.transactions || []) {
+        const from = String(tx.from || '').toLowerCase();
+        const to = String(tx.to || '').toLowerCase();
+        if (from !== target && to !== target) continue;
+        found.set(tx.hash, {
+          hash: tx.hash, timestamp, blockNumber: Number.parseInt(tx.blockNumber || block.number, 16),
+          from: tx.from, to: tx.to, value: formatUnits(hexToDecimal(tx.value), 18),
+          status: 'UNKNOWN', token: 'ETH'
+        });
+      }
+    }
+  }
+  const transactions = await Promise.all([...found.values()].map(async tx => {
+    try {
+      const receipt = await rpc(FORK_RPC, 'eth_getTransactionReceipt', [tx.hash]);
+      const transfers = decodeTokenTransfers(receipt).filter(t =>
+        t.from.toLowerCase() === target || t.to.toLowerCase() === target);
+      return { ...tx, status: receipt?.status === '0x1' ? 'SUCCESS' : receipt?.status === '0x0' ? 'FAILED' : 'UNKNOWN',
+        tokenTransfers: transfers,
+        asset: transfers.length ? transfers.map(t => t.token).filter((v,i,a)=>a.indexOf(v)===i).join(', ') : 'ETH',
+        displayAmount: transfers.length ? transfers.map(t => `${t.amount} ${t.token}`).join(' · ') : `${tx.value} ETH` };
+    } catch { return tx; }
+  }));
+  const tokenTransfers = transactions.flatMap(tx => (tx.tokenTransfers || []).map(t => ({
+    transaction_hash: tx.hash, timestamp: tx.timestamp, from: t.from, to: t.to,
+    token: { symbol: t.token, decimals: TX_TOKENS[String(t.contract).toLowerCase()]?.decimals || 6 },
+    total: { value: t.raw }, transaction_status: tx.status
+  })));
+  return { transactions, tokenTransfers, scan: {
+    fromBlock: start, toBlock: latest, scannedBlocks,
+    limited: start > 0,
+    note: start > 0 ? 'Escaneo limitado al rango reciente configurado.' : 'Se revisó desde el bloque génesis.'
+  }};
 }
 async function adminRpc(method, params = []) {
   const response = await fetch(`${MAINNETPROETECH_URL}/rpc`, {
