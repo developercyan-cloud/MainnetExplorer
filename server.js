@@ -199,7 +199,11 @@ app.get('/api/address/:address/token-transfers', async (req, res) => {
   try {
     const snap = await resolveAddress(req.params.address, String(req.query.source || ''));
     const params = new URLSearchParams({ items_count: '50' });
-    if (req.query.cursor) params.set('cursor', String(req.query.cursor));
+    if (req.query.cursor) {
+      let cursor = {};
+      try { cursor = JSON.parse(String(req.query.cursor)); } catch { cursor = {}; }
+      for (const [key, value] of Object.entries(cursor)) params.set(key, String(value));
+    }
     const page = await getJson(urlFor(snap.source === 'mainnet' ? MAINNET_API : FORK_API,
       `addresses/${req.params.address}/token-transfers`, `?${params}`), 'address token transfers');
     return res.json({ source: snap.source, ...(page.data || { items: [] }) });
@@ -356,12 +360,9 @@ app.get('/api/admin/wallet/:address', requireAdminSession, async (req, res) => {
     // Reuse the unified resolver: Mainnet first, then Fork only when Mainnet has no activity.
     const snapshot = await resolveAddress(address);
     const selectedApi = snapshot.source === 'mainnet' ? MAINNET_API : FORK_API;
-    const nonce = snapshot.source === 'fork' && FORK_RPC
-      ? Number.parseInt(await rpc(FORK_RPC, 'eth_getTransactionCount', [address, 'latest']), 16)
-      : snapshot.counts.transactions;
     return res.json({
-      address, source: snapshot.source, chainId: snapshot.source === 'fork' ? 1 : 1,
-      balances: snapshot.balances, transactionCount: nonce,
+      address, source: snapshot.source, chainId: 1,
+      balances: snapshot.balances, transactionCount: snapshot.counts.transactions,
       counts: snapshot.counts, transactions: snapshot.transactions,
       tokenTransfers: snapshot.tokenTransfers,
       transactionsNext: snapshot.transactionsNext,
