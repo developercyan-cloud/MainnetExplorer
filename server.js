@@ -2,7 +2,7 @@ import express from 'express';
 import helmet from 'helmet';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createHmac, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -238,12 +238,7 @@ function makeAdminSession(username) {
   })).toString('base64url');
   return { token: payload + '.' + signAdminPayload(payload) };
 }
-function cryptoRandomBytes(size) {
-  // Kept behind a tiny helper to make the session payload generation explicit.
-  return globalThis.crypto?.getRandomValues
-    ? Buffer.from(globalThis.crypto.getRandomValues(new Uint8Array(size)))
-    : Buffer.from(Array.from({length:size}, () => Math.floor(Math.random()*256)));
-}
+function cryptoRandomBytes(size) { return randomBytes(size); }
 function readAdminSession(req) {
   if (!adminReady) return null;
   const raw = String(req.headers.cookie || '').split(';').map(v => v.trim()).find(v => v.startsWith(adminCookie + '='));
