@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#080d18"><title>Admin Console · MainNet Lab</title>
+<link rel="stylesheet" href="/admin.css">
+</head>
+<body>
+<div class="shell">
+<header class="bar"><a class="brand" href="/"><span class="mark">M</span><span>MAINNET <b>LAB</b><small>ADMIN CONSOLE</small></span></a><div class="bar-right"><span class="secure"><i></i> PRIVATE ADMIN SESSION</span><button id="logout" class="quiet hidden">Cerrar sesión</button></div></header>
+<main>
+<section id="login-view" class="login-wrap">
+<div class="eyebrow">RESTRICTED ACCESS · ADMINISTRATOR</div><h1>Control center<span>.</span></h1><p class="muted">Acceso exclusivo al entorno de pruebas MainLab.</p>
+<form id="login-form" class="panel login-form"><label>Usuario<input id="username" name="username" autocomplete="username" required></label><label>Contraseña<input id="password" name="password" type="password" autocomplete="current-password" required></label><button class="primary" type="submit">Iniciar sesión <span>↗</span></button><p id="login-error" class="error hidden" role="alert"></p></form>
+</section>
+<section id="dashboard-view" class="hidden">
+<div class="page-head"><div><div class="eyebrow">MAINLAB · OPERATIONS</div><h1>Admin dashboard<span>.</span></h1><p class="muted">Sesión activa: <b id="admin-user">—</b></p></div><span class="readonly">READ-ONLY PHASE 1</span></div>
+<div class="warning"><b>TEST ENVIRONMENT ONLY</b><span>Chain ID 1 · Bifurcación aislada · Los saldos son virtuales y no representan fondos reales.</span></div>
+<div class="cards">
+<article class="panel metric"><span>EXPLORER</span><strong id="explorer-status">Comprobando…</strong><small>MainNet Lab Explorer</small></article>
+<article class="panel metric"><span>ANVIL SERVICE</span><strong id="anvil-status">Comprobando…</strong><small id="anvil-network">Private service</small></article>
+<article class="panel metric"><span>CHAIN ID</span><strong id="chain-id">—</strong><small>Expected: 1</small></article>
+<article class="panel metric"><span>LATEST BLOCK</span><strong id="block-number">—</strong><small>Fork block height</small></article>
+</div>
+<div class="section-title"><div><div class="eyebrow">WALLET INTELLIGENCE</div><h2>Consultar wallet</h2></div><span class="muted">ETH · USDT · Nonce</span></div>
+<form id="wallet-form" class="panel search"><input id="wallet-address" placeholder="0x… dirección Ethereum" spellcheck="false" autocomplete="off" required><button class="primary" type="submit">Consultar</button></form>
+<div id="wallet-result" class="panel result hidden"></div>
+<div class="section-title"><div><div class="eyebrow">CHAIN EXPLORER</div><h2>Transacciones y bloques</h2></div><span class="muted">Consulta de solo lectura</span></div>
+<form id="lookup-form" class="panel search"><input id="lookup-value" placeholder="Hash de transacción o número de bloque" spellcheck="false" autocomplete="off" required><button class="primary" type="submit">Buscar</button></form>
+<div id="lookup-result" class="panel result hidden"></div>
+<div class="footnote">Las funciones de fondeo, transferencias y snapshots no están habilitadas en esta primera fase.</div>
+</section>
+</main>
+<footer><span>MAINNET LAB · ADMIN</span><span>SECURE SERVER-SIDE SESSION</span></footer>
+</div>
+<script src="/admin.js" defer></script>
+</body></html>
