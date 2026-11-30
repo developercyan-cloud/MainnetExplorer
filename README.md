@@ -57,6 +57,41 @@ The optional `source` parameter is internal context for links, not a visible net
 - Gateway responses include recent indexed items and Blockscout pagination data.
 - The current project is read-only. It never uses `ADMIN_TOKEN`, calls admin endpoints or submits transactions.
 
+## Administrator console — read-only phase 1
+
+The administrator interface is served by this same Explorer service at `/admin`. It does not modify the public RPC gateway or the Anvil service.
+
+### Railway variables for the Explorer service
+
+Set these variables only on the **MainNetExplorer** Railway service:
+
+- `ADMIN_USERNAME`: the single administrator username.
+- `ADMIN_PASSWORD_HASH`: a scrypt hash in the format `scrypt$<salt-hex>$<hash-hex>`. Generate it locally with `node scripts/hash-password.js`.
+- `ADMIN_SESSION_SECRET`: a random secret of at least 32 characters. Generate locally with `openssl rand -hex 32`.
+- `MAINNETPROETECH_URL`: `http://mainnetproetech.railway.internal:8080` (this is the default if omitted).
+
+Do not put the administrator password itself in Railway. Do not share or commit any of these values. The session cookie is Secure, HttpOnly and SameSite=Strict; sessions expire after 8 hours. Login attempts are rate-limited in process memory.
+
+### Phase 1 capabilities
+
+- Admin login and logout.
+- Private-network health check for MainnetProEtech.
+- Chain ID and latest block display.
+- Read-only ETH and USDT wallet balance lookup through the existing allowlisted `/rpc` gateway.
+- Transaction and block lookup using the existing Explorer API.
+
+The dashboard intentionally does not expose funding, transaction submission, snapshots, restore, impersonation or other state-changing actions. No `ADMIN_TOKEN` is sent to the browser or required for these read-only calls. The private service's public RPC allowlist remains unchanged.
+
+### Deployment notes
+
+1. Review and merge branch `feature/admin-dashboard-readonly` into `main` only after reviewing the changes.
+2. Configure the four Explorer variables above in Railway.
+3. Deploy the Explorer service.
+4. Open `/admin`, sign in, and verify the Anvil service reports Chain ID `1`.
+5. If the private health check fails, verify both Railway services have private networking enabled and that MainnetProEtech listens on port `8080`.
+
+**Test environment warning:** balances displayed for MainLab are fork state only. They are not real ETH or USDT and cannot settle real payments.
+
 ## Official upstream
 - Blockscout: https://github.com/blockscout/blockscout
 - API v2: https://docs.blockscout.com/devs/apis
