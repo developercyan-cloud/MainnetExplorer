@@ -44,15 +44,32 @@ async function getJson(url, label) {
 }
 async function rpc(url, method, params = []) {
   if (!url) throw new Error('RPC URL is not configured');
-  const response = await fetch(url, {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
-  });
-  if (!response.ok) throw new Error(`RPC HTTP ${response.status}`);
-  const body = await response.json();
-  if (body.error) throw new Error(body.error.message || `RPC error ${body.error.code}`);
-  return body.result;
+  const maxRetries = 4;
+  for (let attempt = 0; ; attempt++) {
+    const response = await fetch(url, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+    });
+    if (response.status === 429 && attempt < maxRetries) {
+      const retryAfter = Number(response.headers.get('retry-after'));
+      const delay = Number.isFinite(retryAfter) && retryAfter > 0
+        ? Math.min(10000, retryAfter * 1000)
+        : Math.min(8000, 500 * (2 ** attempt));
+      await new Promise(resolve => setTimeout(resolve, delay));
+      continue;
+    }
+    if (!response.ok) throw new Error(`RPC HTTP ${response.status}`);
+    const body = await response.json();
+    if (body.error) {
+      if ((body.error.code === 429 || /rate.?limit|too many requests/i.test(body.error.message || '')) && attempt < maxRetries) {
+        await new Promise(resolve => setTimeout(resolve, Math.min(8000, 500 * (2 ** attempt))));
+        continue;
+      }
+      throw new Error(body.error.message || `RPC error ${body.error.code}`);
+    }
+    return body.result;
+  }
 }
 async function readBalances(rpcUrl, address) {
   if (!rpcUrl) return null;
@@ -412,12 +429,13 @@ async function scanForkWalletHistory(address) {
   const target = address.toLowerCase();
   const found = new Map();
   let scannedBlocks = 0;
-  const batchSize = 12;
+  const batchSize = 2;
   for (let fromBlock = latest; fromBlock >= start; fromBlock -= batchSize) {
     const nums = Array.from({ length: Math.min(batchSize, fromBlock - start + 1) }, (_, i) => fromBlock - i);
-    const blocks = await Promise.all(nums.map(n =>
-      rpc(FORK_RPC, 'eth_getBlockByNumber', [`0x${n.toString(16)}`, true]).catch(() => null)
-    ));
+    const blocks = [];
+    for (const n of nums) {
+      blocks.push(await rpc(FORK_RPC, 'eth_getBlockByNumber', [`0x${n.toString(16)}`, true]));
+    }
     scannedBlocks += nums.length;
     for (const block of blocks.filter(Boolean)) {
       const timestamp = block.timestamp ? Number.parseInt(block.timestamp, 16) : null;
@@ -433,17 +451,18 @@ async function scanForkWalletHistory(address) {
       }
     }
   }
-  const transactions = await Promise.all([...found.values()].map(async tx => {
+  const transactions = [];
+  for (const tx of found.values()) {
     try {
       const receipt = await rpc(FORK_RPC, 'eth_getTransactionReceipt', [tx.hash]);
       const transfers = decodeTokenTransfers(receipt).filter(t =>
         t.from.toLowerCase() === target || t.to.toLowerCase() === target);
-      return { ...tx, status: receipt?.status === '0x1' ? 'SUCCESS' : receipt?.status === '0x0' ? 'FAILED' : 'UNKNOWN',
+      transactions.push({ ...tx, status: receipt?.status === '0x1' ? 'SUCCESS' : receipt?.status === '0x0' ? 'FAILED' : 'UNKNOWN',
         tokenTransfers: transfers,
         asset: transfers.length ? transfers.map(t => t.token).filter((v,i,a)=>a.indexOf(v)===i).join(', ') : 'ETH',
-        displayAmount: transfers.length ? transfers.map(t => `${t.amount} ${t.token}`).join(' · ') : `${tx.value} ETH` };
-    } catch { return tx; }
-  }));
+        displayAmount: transfers.length ? transfers.map(t => `${t.amount} ${t.token}`).join(' · ') : `${tx.value} ETH` });
+    } catch { transactions.push(tx); }
+  }
   const tokenTransfers = transactions.flatMap(tx => (tx.tokenTransfers || []).map(t => ({
     transaction_hash: tx.hash, timestamp: tx.timestamp, from: t.from, to: t.to,
     token: { symbol: t.token, decimals: TX_TOKENS[String(t.contract).toLowerCase()]?.decimals || 6 },
