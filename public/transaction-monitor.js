@@ -1,6 +1,12 @@
 const tx$=id=>document.getElementById(id);
 let txData=[];
 function txShort(v){return v?String(v).slice(0,10)+'…'+String(v).slice(-6):'—';}
+function txDate(ts){return ts?new Date(Number(ts)*1000).toLocaleString('es-CO',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}):'Fecha no disponible';}
+function txTokenIcon(symbol){
+ const s=String(symbol||'ETH').toUpperCase();
+ const mark=s==='USDT'?'₮':s==='USDC'?'＄':'◆';
+ return '<span class="tx-token-icon tx-token-'+esc(s.toLowerCase())+'" title="'+esc(s)+'">'+mark+'</span>';
+}
 function txCopyButton(value,label='Copiar'){
  const safe=esc(value||'');
  return '<button type="button" class="tx-copy" data-copy="'+safe+'" title="'+label+'">'+label+'</button>';
@@ -10,10 +16,10 @@ function txRender(){
  const filtered=txData.filter(t=>(asset==='ALL'||(t.tokenTransfers||[]).some(x=>x.token===asset)||(asset==='ETH'&&!(t.tokenTransfers||[]).length))&&(status==='ALL'||t.status===status));
  if(!filtered.length){rows.innerHTML='<tr><td colspan="6" class="tx-empty">No hay transacciones para estos filtros.</td></tr>';return;}
  rows.innerHTML=filtered.map(t=>{
-  const tokenText=(t.tokenTransfers||[]).length?t.tokenTransfers.map(x=>esc(x.token)+' '+esc(x.amount)).join('<br>'):esc(t.value)+' ETH';
+  const tokenText=(t.tokenTransfers||[]).length?t.tokenTransfers.map(x=>txTokenIcon(x.token)+' <b>'+esc(x.token)+'</b> '+esc(x.amount)).join('<br>'):txTokenIcon('ETH')+' <b>ETH</b> '+esc(t.value);
   const target=(t.tokenTransfers||[]).length?(t.tokenTransfers.map(x=>esc(txShort(x.to))).join('<br>')):esc(txShort(t.to));
   const state=String(t.status||'UNKNOWN').toLowerCase();
-  return '<tr><td><button class="tx-hash" data-hash="'+esc(t.hash)+'" title="'+esc(t.hash)+'">'+esc(txShort(t.hash))+'</button></td><td>'+esc(t.blockNumber)+'</td><td>'+esc(txShort(t.from))+'</td><td>'+target+'</td><td class="tx-amount">'+tokenText+'</td><td><span class="tx-status-pill '+esc(state)+'">'+esc(t.status||'UNKNOWN')+'</span></td></tr>';
+  return '<tr><td><button class="tx-hash" data-hash="'+esc(t.hash)+'" title="'+esc(t.hash)+'">'+esc(txShort(t.hash))+'</button></td><td>'+esc(t.blockNumber)+'</td><td class="tx-date-cell">'+esc(txDate(t.timestamp))+'</td><td>'+esc(txShort(t.from))+'</td><td>'+target+'</td><td class="tx-amount">'+tokenText+'</td><td><span class="tx-status-pill '+esc(state)+'">'+esc(t.status||'UNKNOWN')+'</span></td></tr>';
  }).join('');
 }
 async function txLoadRecent(){
@@ -36,7 +42,7 @@ async function txDetails(hash){
   const fields=[
    txField('HASH',t.hash,true),txField('FROM · ORIGEN',t.from,true),
    txField('TO · DESTINO',t.to||'Creación de contrato',Boolean(t.to)),
-   txField('VALOR NATIVO',t.value),txField('BLOQUE',t.blockNumber??'Pendiente'),
+   txField('FECHA Y HORA',txDate(t.timestamp)),txField('VALOR NATIVO',t.value),txField('BLOQUE',t.blockNumber??'Pendiente'),
    txField('NONCE',t.nonce),txField('GAS USADO',r.gasUsed??'—'),
    txField('COMISIÓN PAGADA',r.feeEth?r.feeEth+' ETH':'—'),
    txField('PRECIO DEL GAS',t.gasPrice??'—'),txField('LÍMITE DE GAS',t.gas??'—'),
@@ -51,7 +57,7 @@ async function txDetails(hash){
     '<div class="tx-address-row"><span>Contrato</span><code>'+esc(x.contract)+'</code>'+txCopyButton(x.contract)+'</div></article>').join('')+'</section>'
    :'<section class="tx-transfer-list"><div class="tx-detail-heading">TRANSFERENCIAS ERC-20</div><p class="muted">No se detectaron eventos Transfer de USDT o USDC en esta transacción.</p></section>';
   const input=String(t.input||'0x');
-  box.innerHTML='<div class="tx-detail-head"><div><div class="eyebrow">TRANSACTION RECEIPT</div><h3>Detalle de transacción</h3><p class="muted">'+esc(txShort(t.hash))+'</p></div><span class="tx-status-pill '+esc(statusClass)+'">'+esc(status)+'</span></div>'+
+  box.innerHTML='<div class="tx-detail-head"><div><div class="eyebrow">TRANSACTION RECEIPT</div><h3>Detalle de transacción</h3><p class="muted">'+esc(txShort(t.hash))+' · '+esc(txDate(t.timestamp))+'</p></div><span class="tx-status-pill '+esc(statusClass)+'">'+esc(status)+'</span></div>'+
    '<div class="result-grid tx-detail-grid">'+fields+'</div>'+transfers+
    '<details class="tx-input"><summary>Datos de entrada (Input Data)</summary><div class="tx-input-tools"><span class="muted">'+input.length.toLocaleString()+' caracteres</span>'+txCopyButton(input,'Copiar datos')+'</div><pre>'+esc(input)+'</pre></details>';
  }catch(e){box.innerHTML='<p class="error">'+esc(e.message)+'</p>';}
