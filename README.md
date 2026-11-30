@@ -1,89 +1,63 @@
-# MainNet Explorer — Blockscout + Railway deployment pack
+# MainNet Lab Explorer — Unified Blockscout Explorer
 
-This pack prepares the configuration and verification steps for a **separate Blockscout explorer** that reads the ProEshop Anvil fork. It does not modify ProEshop, its database, the fork service, or MainNet Lab.
+A single search interface for Ethereum Mainnet and the MainLab Anvil fork.
 
-## Important deployment constraint
+## Automatic network selection
+- Address searches check Ethereum Mainnet first using the official Blockscout API v2.
+- Mainnet is selected when it has indexed transactions, ERC-20 transfers, a positive ETH balance, or token holdings.
+- If Mainnet has no activity, the gateway checks the MainLab Blockscout indexer and the fork RPC for ETH and official USDT balances.
+- Mainnet upstream failures are returned as errors; they are never interpreted as "no activity".
+- The interface contains no network selector. A small source label identifies the origin of displayed data.
 
-Blockscout is a multi-service stack (backend/indexer, frontend/proxy, PostgreSQL, Redis and optional microservices). Railway does not deploy a Docker Compose stack as a single service in the same way a Docker host does. Deploying on Railway therefore means creating and wiring multiple Railway services and persistent database services. This pack is a configuration/verification starter, not a one-click installer.
+When both chains have activity, Ethereum Mainnet takes priority as requested. Values are never combined across chains.
 
-Official references:
-- Blockscout Docker Compose: https://github.com/blockscout/blockscout/tree/master/docker-compose
-- Official Anvil configuration: https://github.com/blockscout/blockscout/blob/master/docker-compose/anvil.yml
-- Backend env reference: https://github.com/blockscout/blockscout/blob/master/docker-compose/envs/common-blockscout.env
-- Frontend env reference: https://github.com/blockscout/frontend/blob/main/docs/ENVS.md
+## Repository services
+1. **Gateway/UI** — repository root; serves one interface and automatic search.
+2. **Blockscout fork backend** — root directory `/blockscout-fork`; official Blockscout backend for MainLab.
 
-## Target network
+Add a Railway PostgreSQL service for the Blockscout backend. Connect the gateway to the backend using Railway private networking.
 
-- Display name: `MainNet Lab Testnet`
-- RPC URL: `https://mainnetproetech-production.up.railway.app/rpc`
-- Chain ID: `1` (same as Ethereum Mainnet; this is risky/confusing, so show a clear testnet warning in the UI)
-- Native currency: `ETH`
-- Explorer is read-only with respect to the chain; it indexes data into its own PostgreSQL database.
+## Railway deployment
+### Blockscout backend
+- Create a persistent PostgreSQL service.
+- Add a service from this repository and set Root Directory to `/blockscout-fork`.
+- Configure variables listed in `blockscout-fork/README.md`.
+- Keep its HTTP service private.
+- Add a persistent volume at `/app/dets` if available.
+- Determine the correct fork indexing start block before enabling indexing. Do not set `FIRST_BLOCK=0` blindly; this could scan inherited Ethereum history from genesis.
 
-## Before deploying
-
-1. Confirm that the RPC is the fork, not a real Ethereum Mainnet endpoint.
-2. Run `./check-rpc.sh` from a shell with `curl` installed, or paste the JSON requests from `rpc-checks.json` into Hoppscotch.
-3. Ensure the RPC permits `eth_blockNumber`, `eth_getBlockByNumber`, `eth_getTransactionReceipt`, `eth_getLogs`, `eth_call` and enough historical reads for indexing.
-4. Do not expose administrative endpoints or any RPC methods that mutate state. The explorer only needs read access.
-
-## Railway architecture
-
-Create separate Railway services for:
-
-1. **PostgreSQL** — persistent storage for Blockscout. Do not reuse ProEshop's SQLite or any other app database.
-2. **Redis** — Blockscout backend cache/queue.
-3. **Blockscout backend/indexer** — use the official Blockscout backend image/version from the official Docker Compose config; set the environment variables below.
-4. **Blockscout frontend** — use the official `ghcr.io/blockscout/frontend` image and set the frontend variables below.
-5. **Proxy / routing** — route `/api`, `/socket` and backend API paths to the backend, and all other paths to the frontend under one public domain. Follow the current Blockscout frontend migration/proxy docs. Avoid deploying frontend and backend on unrelated origins without proxy configuration.
-
-The exact image tags, service start commands, and environment variables can change between Blockscout releases. Pin compatible versions from the same official release rather than blindly using `latest`.
-
-### Backend environment values to configure
-
+### Gateway and UI
+- Add another Railway service from this repository with Root Directory `/`.
+- It builds from the root Dockerfile.
+- Set:
 ```env
-ETHEREUM_JSONRPC_VARIANT=anvil
-ETHEREUM_JSONRPC_HTTP_URL=https://mainnetproetech-production.up.railway.app/rpc
-CHAIN_ID=1
-NETWORK=MainNet Lab Testnet
-SUBNETWORK=ProEshop Anvil Fork
-COIN=ETH
-API_V2_ENABLED=true
-INDEXER_DISABLE_INTERNAL_TRANSACTIONS_FETCHER=true
-INDEXER_DISABLE_PENDING_TRANSACTIONS_FETCHER=true
+MAINNET_BLOCKSCOUT_API=https://eth.blockscout.com/api/v2
+FORK_BLOCKSCOUT_API=http://YOUR_BLOCKSCOUT_PRIVATE_HOST:4000/api/v2
+FORK_RPC_URL=https://mainnetproetech-production.up.railway.app/rpc
+USDT_CONTRACT=0xdAC17F958D2ee523a2206206994597C13D831ec7
 ```
+- Optionally set `MAINNET_RPC_URL` to an Ethereum Mainnet JSON-RPC provider for direct ETH/USDT balance reads.
+- Expose a public domain only for the gateway/UI.
 
-Also configure `DATABASE_URL` using the dedicated Railway PostgreSQL service, Redis connection settings required by the selected official release, and the required backend secrets (such as `SECRET_KEY_BASE`) using Railway variables. Do not commit secrets to GitHub or put them in this pack.
+## API routes
+- `GET /health`
+- `GET /api/search?q=<address|txHash|blockNumber>`
+- `GET /api/address/:address`
+- `GET /api/address/:address/transactions`
+- `GET /api/address/:address/token-transfers`
+- `GET /api/tx/:hash?source=fork|mainnet`
+- `GET /api/block/:id?source=fork|mainnet`
 
-### Frontend environment values to configure
+The optional `source` parameter is internal context for links, not a visible network selector.
 
-```env
-NEXT_PUBLIC_NETWORK_NAME=MainNet Lab Testnet
-NEXT_PUBLIC_NETWORK_SHORT_NAME=MainNet Lab
-NEXT_PUBLIC_NETWORK_ID=1
-NEXT_PUBLIC_NETWORK_CURRENCY_NAME=Ether
-NEXT_PUBLIC_NETWORK_CURRENCY_SYMBOL=ETH
-NEXT_PUBLIC_NETWORK_CURRENCY_DECIMALS=18
-NEXT_PUBLIC_IS_TESTNET=true
-```
+## Data/indexing limitations
+- Mainnet and fork both use Chain ID 1; network identity comes from the source endpoint, never Chain ID alone.
+- Fork balances are read directly from Anvil RPC. Direct funding changes USDT storage and ETH account balance but does not create a transaction or Transfer event. It appears in the balance cards, not movement history.
+- Only actual transactions and logs can be indexed as movements. Internal ETH traces require trace RPC methods; the existing safe public Anvil gateway may not expose them.
+- Gateway responses include recent indexed items and Blockscout pagination data.
+- The current project is read-only. It never uses `ADMIN_TOKEN`, calls admin endpoints or submits transactions.
 
-The frontend API host/protocol, stats host, app host/protocol, WebSocket protocol and API base path must match the chosen proxy and public domain. Set these from the current official frontend env reference.
-
-## Validation checklist
-
-- The explorer displays the intended testnet name and warning.
-- Latest block matches `eth_blockNumber` from the fork RPC.
-- A known transaction hash from the fork can be found and its receipt status matches the RPC.
-- A known wallet balance shown by the explorer matches `eth_getBalance` / ERC-20 `balanceOf` from the same RPC.
-- USDT contract shown is `0xdAC17F958D2ee523a2206206994597C13D831ec7` (6 decimals) only if confirmed from the fork's contract state.
-- Indexer can read historical blocks/logs and does not repeatedly fail due to unsupported trace methods.
-- The explorer's database is persistent across redeployments.
-- No code or variable changes were made to the ProEshop service, its SQLite database, or the fork service.
-
-## Known limitations
-
-- Chain ID `1` is identical to Ethereum Mainnet. Never rely on Chain ID alone to identify this fork; verify the RPC URL.
-- If the fork resets to a snapshot or reorgs, Blockscout's indexed database may become inconsistent and need a documented resync/reindex process.
-- Full internal transaction traces may not be available because the public RPC gateway may block debug methods. The config disables the internal-transaction fetcher initially to reduce that dependency.
-- Blockscout cannot display complete history that the RPC cannot provide.
-- A successful admin funding response is not itself proof of the token balance; verify via `eth_call`/`balanceOf` against the fork.
+## Official upstream
+- Blockscout: https://github.com/blockscout/blockscout
+- API v2: https://docs.blockscout.com/devs/apis
+- Docker deployment: https://github.com/blockscout/blockscout/tree/master/docker-compose
