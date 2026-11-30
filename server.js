@@ -375,32 +375,63 @@ app.get('/api/admin/wallet/:address', requireAdminSession, async (req, res) => {
 });
 
 
-/* Read-only transaction monitor backed by the private Anvil RPC. */
+/* Read-only transaction monitor with ERC-20 Transfer decoding. */
+const TX_TOKENS = {
+  '0xdac17f958d2ee523a2206206994597c13d831ec7': { symbol: 'USDT', decimals: 6 },
+  '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48': { symbol: 'USDC', decimals: 6 }
+};
+const TRANSFER_TOPIC = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
+function decodeTokenTransfers(receipt) {
+  return (receipt?.logs || []).flatMap(log => {
+    const token = TX_TOKENS[String(log.address || '').toLowerCase()];
+    if (!token || String(log.topics?.[0] || '').toLowerCase() !== TRANSFER_TOPIC || log.topics.length < 3) return [];
+    const from = '0x' + log.topics[1].slice(-40);
+    const to = '0x' + log.topics[2].slice(-40);
+    const raw = hexToDecimal(log.data);
+    return [{ token: token.symbol, contract: log.address, from, to, raw, amount: formatUnits(raw, token.decimals) }];
+  });
+}
+async function adminRpc(method, params = []) {
+  const response = await fetch(\`\${MAINNETPROETECH_URL}/rpc\`, {
+    method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+    signal: AbortSignal.timeout(10000)
+  });
+  if (!response.ok) throw new Error(\`Private RPC HTTP \${response.status}\`);
+  const body = await response.json();
+  if (body.error) throw new Error(body.error.message || 'Private RPC request failed');
+  return body.result;
+}
 app.get('/api/admin/transactions/recent', requireAdminSession, async (req, res) => {
   const limit = Math.min(30, Math.max(1, Number.parseInt(req.query.limit || '20', 10) || 20));
   try {
-    const latestHex = await fetch(`${MAINNETPROETECH_URL}/rpc`, {
-      method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_blockNumber', params: [] }),
-      signal: AbortSignal.timeout(8000)
-    }).then(async r => { if (!r.ok) throw new Error(`Private RPC HTTP ${r.status}`); const j = await r.json(); if (j.error) throw new Error(j.error.message); return j.result; });
-    const latest = Number.parseInt(latestHex, 16);
-    const blocks = await Promise.all(Array.from({length: 12}, (_, i) => latest - i).filter(n => n >= 0).map(async n => {
-      const response = await fetch(`${MAINNETPROETECH_URL}/rpc`, {
-        method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify({ jsonrpc: '2.0', id: n, method: 'eth_getBlockByNumber', params: [`0x${n.toString(16)}`, true] }),
-        signal: AbortSignal.timeout(8000)
-      });
-      if (!response.ok) throw new Error(`Private RPC HTTP ${response.status}`);
-      const body = await response.json(); if (body.error) throw new Error(body.error.message);
-      return body.result;
-    }));
-    const transactions = blocks.filter(Boolean).flatMap(block => (block.transactions || []).map(tx => ({
+    const latest = Number.parseInt(await adminRpc('eth_blockNumber'), 16);
+    const blocks = await Promise.all(Array.from({length: 12}, (_, i) => latest - i).filter(n => n >= 0).map(n =>
+      adminRpc('eth_getBlockByNumber', [\`0x\${n.toString(16)}\`, true])));
+    const txs = blocks.filter(Boolean).flatMap(block => (block.transactions || []).map(tx => ({
       hash: tx.hash, from: tx.from, to: tx.to, value: formatUnits(hexToDecimal(tx.value), 18),
-      nonce: Number.parseInt(tx.nonce || '0x0', 16), blockNumber: Number.parseInt(tx.blockNumber || block.number, 16),
-      gas: tx.gas ? Number.parseInt(tx.gas, 16) : null
-    }))).sort((a,b) => b.blockNumber-a.blockNumber);
-    return res.json({ chainId: 1, latestBlock: latest, scannedBlocks: blocks.length, transactions: transactions.slice(0, limit) });
+      nonce: Number.parseInt(tx.nonce || '0x0', 16),
+      blockNumber: Number.parseInt(tx.blockNumber || block.number, 16),
+      gas: tx.gas ? Number.parseInt(tx.gas, 16) : null,
+      gasPrice: tx.gasPrice ? hexToDecimal(tx.gasPrice) : null
+    }))).sort((a,b) => b.blockNumber-a.blockNumber).slice(0, limit);
+    const enriched = await Promise.all(txs.map(async tx => {
+      try {
+        const receipt = await adminRpc('eth_getTransactionReceipt', [tx.hash]);
+        const transfers = decodeTokenTransfers(receipt);
+        return { ...tx, status: receipt?.status === '0x1' ? 'SUCCESS' : receipt?.status === '0x0' ? 'FAILED' : 'PENDING',
+          gasUsed: receipt?.gasUsed ? Number.parseInt(receipt.gasUsed, 16) : null,
+          feeEth: receipt?.gasUsed && tx.gasPrice
+            ? formatUnits((BigInt(receipt.gasUsed) * BigInt(tx.gasPrice)).toString(), 18) : null,
+          tokenTransfers: transfers,
+          asset: transfers.length ? transfers.map(t => t.token).filter((v,i,a)=>a.indexOf(v)===i).join(', ') : 'ETH',
+          displayAmount: transfers.length ? transfers.map(t => \`\${t.amount} \${t.token}\`).join(' · ') : \`\${tx.value} ETH\`
+        };
+      } catch {
+        return { ...tx, status: 'UNKNOWN', gasUsed: null, feeEth: null, tokenTransfers: [], asset: 'ETH', displayAmount: \`\${tx.value} ETH\` };
+      }
+    }));
+    return res.json({ chainId: 1, latestBlock: latest, scannedBlocks: blocks.filter(Boolean).length, transactions: enriched });
   } catch (error) {
     return res.status(503).json({ error: String(error.message || 'Transaction monitor unavailable').slice(0, 240) });
   }
@@ -408,21 +439,12 @@ app.get('/api/admin/transactions/recent', requireAdminSession, async (req, res) 
 app.get('/api/admin/transaction/:hash', requireAdminSession, async (req, res) => {
   if (!isHash(req.params.hash)) return res.status(400).json({ error: 'Invalid transaction hash.' });
   try {
-    const call = async (method, params) => {
-      const response = await fetch(`${MAINNETPROETECH_URL}/rpc`, {
-        method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
-        signal: AbortSignal.timeout(8000)
-      });
-      if (!response.ok) throw new Error(`Private RPC HTTP ${response.status}`);
-      const body = await response.json(); if (body.error) throw new Error(body.error.message);
-      return body.result;
-    };
     const [transaction, receipt] = await Promise.all([
-      call('eth_getTransactionByHash', [req.params.hash]),
-      call('eth_getTransactionReceipt', [req.params.hash])
+      adminRpc('eth_getTransactionByHash', [req.params.hash]),
+      adminRpc('eth_getTransactionReceipt', [req.params.hash])
     ]);
     if (!transaction) return res.status(404).json({ error: 'Transaction not found in the test fork.' });
+    const transfers = decodeTokenTransfers(receipt);
     return res.json({
       transaction: {
         hash: transaction.hash, from: transaction.from, to: transaction.to,
@@ -436,9 +458,12 @@ app.get('/api/admin/transaction/:hash', requireAdminSession, async (req, res) =>
       receipt: receipt ? {
         status: receipt.status === '0x1' ? 'SUCCESS' : receipt.status === '0x0' ? 'FAILED' : 'PENDING',
         gasUsed: receipt.gasUsed ? Number.parseInt(receipt.gasUsed, 16) : null,
+        feeEth: receipt.gasUsed && transaction.gasPrice
+          ? formatUnits((BigInt(receipt.gasUsed) * BigInt(transaction.gasPrice)).toString(), 18) : null,
         blockNumber: receipt.blockNumber ? Number.parseInt(receipt.blockNumber, 16) : null,
         contractAddress: receipt.contractAddress || null
-      } : { status: 'PENDING' }
+      } : { status: 'PENDING' },
+      tokenTransfers: transfers
     });
   } catch (error) {
     return res.status(503).json({ error: String(error.message || 'Transaction lookup failed').slice(0, 240) });
