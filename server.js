@@ -184,7 +184,11 @@ app.get('/api/address/:address/transactions', async (req, res) => {
   try {
     const snap = await resolveAddress(req.params.address, String(req.query.source || ''));
     const params = new URLSearchParams({ items_count: '50' });
-    if (req.query.cursor) params.set('cursor', String(req.query.cursor));
+    if (req.query.cursor) {
+      let cursor = {};
+      try { cursor = JSON.parse(String(req.query.cursor)); } catch { cursor = {}; }
+      for (const [key, value] of Object.entries(cursor)) params.set(key, String(value));
+    }
     const page = await getJson(urlFor(snap.source === 'mainnet' ? MAINNET_API : FORK_API,
       `addresses/${req.params.address}/transactions`, `?${params}`), 'address transactions');
     return res.json({ source: snap.source, ...(page.data || { items: [] }) });
