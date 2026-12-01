@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-: "${DATABASE_URL:?DATABASE_URL must reference the Blockscout PostgreSQL database}"
+# pg_dump uses a direct connection. Prefer Railway's unpooled URL when present;
+# fall back to DATABASE_URL for deployments that have not enabled PgBouncer.
+DB_URL="${DATABASE_UNPOOLED_URL:-${DATABASE_URL:-}}"
+: "${DB_URL:?Set DATABASE_UNPOOLED_URL (preferred) or DATABASE_URL to the Blockscout PostgreSQL database}"
 : "${S3_BUCKET:?S3_BUCKET is required}"
 : "${S3_ENDPOINT:?S3_ENDPOINT is required}"
 : "${AWS_ACCESS_KEY_ID:?AWS_ACCESS_KEY_ID is required}"
@@ -20,7 +23,7 @@ trap 'rm -rf "${TMP_DIR}"' EXIT
 export PGSSLMODE="${PGSSLMODE:-prefer}"
 
 echo "[backup] Starting PostgreSQL custom-format dump: ${STAMP}"
-pg_dump "${DATABASE_URL}" --format=custom --no-owner --no-acl --file="${DUMP_PATH}"
+pg_dump "${DB_URL}" --format=custom --no-owner --no-acl --file="${DUMP_PATH}"
 
 if [[ ! -s "${DUMP_PATH}" ]]; then
   echo "[backup] ERROR: dump is empty" >&2
