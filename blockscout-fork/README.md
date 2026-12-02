@@ -3,7 +3,8 @@
 Run the official Blockscout backend as a separate Railway service. Do not replace or modify the Anvil service.
 
 ## Railway setup
-- Add a persistent Railway PostgreSQL service.
+- Add a persistent Railway PostgreSQL service (the service running PostgreSQL, not the MainnetExplorer gateway/UI).
+- Attach the PostgreSQL data volume to that PostgreSQL service at its configured data directory. A volume mounted on the MainnetExplorer Node.js gateway does not persist the separate PostgreSQL service.
 - Add this repository as a service with Root Directory \`/blockscout-fork\`.
 - Build from the Dockerfile in this directory.
 - Keep this backend private; the gateway connects over Railway private networking.
@@ -28,7 +29,7 @@ Run the official Blockscout backend as a separate Railway service. Do not replac
 - \`API_V2_ENABLED=true\`
 - \`INDEXER_DISABLE_PENDING_TRANSACTIONS_FETCHER=true\`
 - \`INDEXER_DISABLE_INTERNAL_TRANSACTIONS_FETCHER=true\`
-- \`FIRST_BLOCK\` = confirmed indexing start block. Do not guess and do not use zero unless a genesis scan is intentional.
+- \`FIRST_BLOCK\` = the first locally mined Anvil block to index. After the RPC service initializes its archive, read blockArchive.baselineNumber from its /health response and set FIRST_BLOCK to that number plus one. This avoids scanning inherited Ethereum Mainnet history. Do not guess and do not use zero.
 
 The Dockerfile runs \`create_and_migrate()\` with \`DATABASE_UNPOOLED_URL\` when it is present, then starts the long-running Blockscout process with the normal \`DATABASE_URL\`. This avoids running schema migrations through PgBouncer transaction pooling.
 
