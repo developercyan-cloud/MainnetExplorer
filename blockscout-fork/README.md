@@ -29,7 +29,7 @@ Run the official Blockscout backend as a separate Railway service. Do not replac
 - \`API_V2_ENABLED=true\`
 - \`INDEXER_DISABLE_PENDING_TRANSACTIONS_FETCHER=true\`
 - \`INDEXER_DISABLE_INTERNAL_TRANSACTIONS_FETCHER=true\`
-- \`FIRST_BLOCK\` = confirmed indexing start block. Do not guess and do not use zero unless a genesis scan is intentional.
+- \`FIRST_BLOCK\` = the first locally mined Anvil block to index. After the RPC service initializes its archive, read blockArchive.baselineNumber from its /health response and set FIRST_BLOCK to that number plus one. This avoids scanning inherited Ethereum Mainnet history. Do not guess and do not use zero.
 
 The Dockerfile runs \`create_and_migrate()\` with \`DATABASE_UNPOOLED_URL\` when it is present, then starts the long-running Blockscout process with the normal \`DATABASE_URL\`. This avoids running schema migrations through PgBouncer transaction pooling.
 
