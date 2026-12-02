@@ -3,7 +3,8 @@
 Run the official Blockscout backend as a separate Railway service. Do not replace or modify the Anvil service.
 
 ## Railway setup
-- Add a persistent Railway PostgreSQL service.
+- Add a persistent Railway PostgreSQL service (the service running PostgreSQL, not the MainnetExplorer gateway/UI).
+- Attach the PostgreSQL data volume to that PostgreSQL service at its configured data directory. A volume mounted on the MainnetExplorer Node.js gateway does not persist the separate PostgreSQL service.
 - Add this repository as a service with Root Directory \`/blockscout-fork\`.
 - Build from the Dockerfile in this directory.
 - Keep this backend private; the gateway connects over Railway private networking.
