@@ -1,6 +1,14 @@
 #!/bin/sh
 set -eu
 
+# Keep the isolated Railway staging database below typical hosted Postgres
+# connection limits. Explicit user-provided values still take precedence.
+: "${POOL_SIZE:=5}"
+: "${POOL_SIZE_API:=3}"
+: "${ACCOUNT_POOL_SIZE:=2}"
+: "${DATABASE_EVENT_POOL_SIZE:=2}"
+export POOL_SIZE POOL_SIZE_API ACCOUNT_POOL_SIZE DATABASE_EVENT_POOL_SIZE
+
 # This service is intentionally restricted to the isolated staging database.
 # Run schema migrations and the uint256 widening through a direct PostgreSQL URL.
 MIGRATION_DATABASE_URL="${DATABASE_UNPOOLED_URL:-${DATABASE_URL:-}}"
