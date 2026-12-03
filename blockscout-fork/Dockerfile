@@ -6,6 +6,6 @@ ENV PORT=4000
 # on post-Merge fork blocks. Widen it to unconstrained PostgreSQL NUMERIC
 # after migrations and before the indexer starts. This is idempotent and
 # preserves all existing values.
-# bin/blockscout eval does not start Ecto repos automatically, so start
-# Explorer.Repo explicitly before running the ALTER TABLE statement.
-CMD ["sh", "-c", "DATABASE_URL=\"${DATABASE_UNPOOLED_URL:-$DATABASE_URL}\" bin/blockscout eval \"Elixir.Explorer.ReleaseTasks.create_and_migrate()\" && DATABASE_URL=\"${DATABASE_UNPOOLED_URL:-$DATABASE_URL}\" bin/blockscout eval '{:ok, _repo} = Explorer.Repo.start_link(); Explorer.Repo.query!(\"ALTER TABLE blocks ALTER COLUMN difficulty TYPE numeric\")' && bin/blockscout start"]
+# Start DBConnection's OTP application before starting the Repo in eval;
+# otherwise DBConnection.Watcher is not running and the pool supervisor exits.
+CMD ["sh", "-c", "DATABASE_URL=\"${DATABASE_UNPOOLED_URL:-$DATABASE_URL}\" bin/blockscout eval \"Elixir.Explorer.ReleaseTasks.create_and_migrate()\" && DATABASE_URL=\"${DATABASE_UNPOOLED_URL:-$DATABASE_URL}\" bin/blockscout eval 'Application.ensure_all_started(:db_connection); Application.ensure_all_started(:telemetry); {:ok, _repo} = Explorer.Repo.start_link(); Explorer.Repo.query!(\"ALTER TABLE blocks ALTER COLUMN difficulty TYPE numeric\")' && bin/blockscout start"]
