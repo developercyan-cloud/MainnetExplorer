@@ -9,6 +9,10 @@ Run the official Blockscout backend as a separate Railway service. Do not replac
 - Keep this backend private; the gateway connects over Railway private networking.
 - Attach a persistent volume at `/app/dets` if supported.
 
+## Frontend
+
+The modern Blockscout UI runs as a separate official frontend container. Follow [FRONTEND_RAILWAY.md](./FRONTEND_RAILWAY.md) to add the isolated staging frontend without changing this API backend.
+
 ## Required variables
 - `PORT=4000`
 - `DATABASE_URL` = Railway PostgreSQL pooled connection reference when PgBouncer is enabled; otherwise the normal PostgreSQL connection reference
