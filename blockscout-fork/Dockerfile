@@ -6,4 +6,4 @@ ENV PORT=4000
 # on post-Merge fork blocks. Widen it to unconstrained PostgreSQL NUMERIC
 # after migrations and before the indexer starts. This is idempotent and
 # preserves all existing values.
-CMD ["sh", "-c", "DATABASE_URL=\"\${DATABASE_UNPOOLED_URL:-$DATABASE_URL}\" bin/blockscout eval \"Elixir.Explorer.ReleaseTasks.create_and_migrate()\" && DATABASE_URL=\"\${DATABASE_UNPOOLED_URL:-$DATABASE_URL}\" bin/blockscout eval 'Explorer.Repo.query!(\"ALTER TABLE blocks ALTER COLUMN difficulty TYPE numeric\")' && bin/blockscout start"]
+CMD ["sh", "-c", "DATABASE_URL=\"${DATABASE_UNPOOLED_URL:-$DATABASE_URL}\" bin/blockscout eval \"Elixir.Explorer.ReleaseTasks.create_and_migrate()\" && DATABASE_URL=\"${DATABASE_UNPOOLED_URL:-$DATABASE_URL}\" bin/blockscout eval 'Explorer.Repo.query!(\"ALTER TABLE blocks ALTER COLUMN difficulty TYPE numeric\")' && bin/blockscout start"]
