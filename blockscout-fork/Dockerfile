@@ -1,5 +1,7 @@
 FROM ghcr.io/blockscout/blockscout:latest
 ENV PORT=4000
-# Run migrations through Railway's direct PostgreSQL URL when PgBouncer is enabled.
-# Keep the normal DATABASE_URL (PgBouncer) for the long-running application.
-CMD ["sh", "-c", "DATABASE_URL=\"${DATABASE_UNPOOLED_URL:-$DATABASE_URL}\" bin/blockscout eval \"Elixir.Explorer.ReleaseTasks.create_and_migrate()\" && bin/blockscout start"]
+COPY start.sh /app/start.sh
+RUN chmod 755 /app/start.sh
+# The entrypoint runs Blockscout migrations and a database-name-guarded
+# NUMERIC(78,0) widening for Ethereum uint256 difficulty fields before start.
+CMD ["/app/start.sh"]
