@@ -18,6 +18,9 @@ if [ -z "$MIGRATION_DATABASE_URL" ]; then
   exit 1
 fi
 
+# Check the database target before any migration can change its schema.
+BLOCKSCOUT_DATABASE_NAME="$EXPECTED_DATABASE_NAME" DATABASE_URL="$MIGRATION_DATABASE_URL" bin/blockscout eval 'url = System.fetch_env!("DATABASE_URL"); {:ok, conn} = Postgrex.start_link(url: url); db = Postgrex.query!(conn, "SELECT current_database()", []).rows |> hd() |> hd(); expected = System.fetch_env!("BLOCKSCOUT_DATABASE_NAME"); GenServer.stop(conn); if db != expected, do: raise("Refusing migrations: expected " <> expected <> ", connected to " <> db); IO.puts("BLOCKSCOUT_DATABASE_PREFLIGHT_OK database=" <> db)'
+
 DATABASE_URL="$MIGRATION_DATABASE_URL" bin/blockscout eval "Elixir.Explorer.ReleaseTasks.create_and_migrate()"
 
 # Blockscout's upstream blocks table defines difficulty and total_difficulty
