@@ -17,6 +17,7 @@ The modern Blockscout UI runs as a separate official frontend container. Follow 
 - `PORT=4000`
 - `DATABASE_URL` = Railway PostgreSQL pooled connection reference when PgBouncer is enabled; otherwise the normal PostgreSQL connection reference
 - `DATABASE_UNPOOLED_URL` = Railway PostgreSQL direct connection reference (required when PgBouncer is enabled so the Dockerfile can run migrations outside transaction pooling)
+- `BLOCKSCOUT_DATABASE_NAME` = exact database name returned by `SELECT current_database()`; defaults to `blockscout_staging` and is checked before the schema precision change
 - `ECTO_SSL_MODE=disable` when using private Postgres networking, adjust if required
 - `ETHEREUM_JSONRPC_VARIANT=anvil`
 - `ETHEREUM_JSONRPC_HTTP_URL=https://mainnetproetech-staging-production.up.railway.app/rpc`
@@ -42,7 +43,7 @@ On that isolated database only, it widens `blocks.difficulty` and `blocks.total_
 Keep `DATABASE_UNPOOLED_URL` pointed at the direct connection for migrations. The normal `DATABASE_URL` remains the runtime connection used by Blockscout after startup.
 
 ## Indexing boundary
-The precise fork indexing boundary must be confirmed before indexing. The live Anvil fork inherits Mainnet state; indexing from genesis could trigger an enormous scan of inherited history.
+The Blockscout database must be new and dedicated to the current Anvil testnet indexing epoch. Do not reuse a database that has already indexed a different fork head or indexing range. The RPC service's `/health` response reports `blockArchive.baselineNumber`; set `FIRST_BLOCK` to that number plus one. This skips the inherited Mainnet history and indexes only locally mined testnet blocks. Keep `BLOCKSCOUT_DATABASE_NAME` equal to the exact database name selected in `DATABASE_URL` and `DATABASE_UNPOOLED_URL`.
 
 ## Limitations
 The existing direct-funding route modifies USDT storage and ETH balance without creating a transaction or Transfer event. Those injected balances appear in the live balance cards, not as historical movements. Actual transactions and ERC-20 Transfer logs can be indexed. Internal traces may be unavailable because the public Anvil gateway restricts debug/admin methods.
