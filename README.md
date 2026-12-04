@@ -24,7 +24,7 @@ Add a Railway PostgreSQL service for the Blockscout backend. Connect the gateway
 - Configure variables listed in `blockscout-fork/README.md`.
 - Keep its HTTP service private.
 - Add a persistent volume at `/app/dets` if available.
-- Determine the correct fork indexing start block before enabling indexing. Do not set `FIRST_BLOCK=0` blindly; this could scan inherited Ethereum history from genesis.
+- Use a fresh, isolated PostgreSQL database for the current testnet indexing epoch. Read `blockArchive.baselineNumber` from the RPC `/health` response and set Blockscout `FIRST_BLOCK` to that value plus one. Never reuse a database indexed from a different fork baseline, and do not set `FIRST_BLOCK=0`.
 
 ### Gateway and UI
 - Add another Railway service from this repository with Root Directory `/`.
