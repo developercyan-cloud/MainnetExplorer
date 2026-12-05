@@ -1,0 +1,27 @@
+name: Blockscout fork image validation
+
+on:
+  pull_request:
+    paths:
+      - 'blockscout-fork/**'
+      - '.github/workflows/blockscout-fork-build.yml'
+  push:
+    branches:
+      - 'fix/blockscout-anvil-rpc-routing'
+    paths:
+      - 'blockscout-fork/**'
+      - '.github/workflows/blockscout-fork-build.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Validate entrypoint shell syntax
+        run: sh -n blockscout-fork/start.sh
+      - name: Build Blockscout staging image
+        run: docker build --pull -t mainnet-explorer-blockscout-fork:ci ./blockscout-fork
