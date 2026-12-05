@@ -8,6 +8,7 @@ on:
   push:
     branches:
       - 'fix/blockscout-anvil-rpc-routing'
+      - 'staging/blockscout-anvil-rpc-validation'
     paths:
       - 'blockscout-fork/**'
       - '.github/workflows/blockscout-fork-build.yml'
